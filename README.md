@@ -1,26 +1,16 @@
 <div align="center">
 
-# Things I Never Said
+# GRID LORE, by CrowdGrid
 
-**An anonymous wall for the words people never had the courage to say.**
+**The internet has a lot to say.**
 
-No accounts. No likes. No replies. No feed.
-Write one sentence, let it go, and drag through everybody else's.
+No accounts. Leave a note, find a story, drag through everybody else's.
 
 [Next.js 16](https://nextjs.org) · [React 19](https://react.dev) · [Supabase Postgres](https://supabase.com) · [Tailwind CSS 4](https://tailwindcss.com)
 
 </div>
 
 ---
-
-## The idea
-
-Most of what people feel never gets said, because saying it costs something.
-This is a place to put the sentence down anyway.
-
-There is deliberately nothing here to chase — no follower count, no reply box,
-no way to know whether anybody read it. Every feature that would have made this
-addictive was left out on purpose.
 
 ## The wall
 
@@ -66,7 +56,7 @@ Then:
 npm run dev
 ```
 
-The `confessions` table is created on first use — there is no migration step.
+Before the first run, apply `supabase/migrations/001_core.sql` then `002_moderation.sql`. The app never creates tables itself.
 To start with something on the wall instead of an empty room:
 
 ```bash
@@ -80,8 +70,9 @@ seeded rows and never touches anything a real person wrote.
 
 ## Moderation
 
-Nothing appears on the wall on its own. A new confession is stored as
-`pending`, and the writer is told it will go up once somebody has read it.
+Every note is stored as `pending`. Local rules and then OpenAI's moderation API approve it, reject it, or quarantine it for you. Without `OPENAI_API_KEY`, or while the API is failing, notes stay unpublished. **Waiting** in `/admin` lists every unapproved note with its reason.
+
+The queue runs after each submission, on a daily Vercel cron, and every minute (only when a note is due) through Supabase Cron, set up by `supabase/cron.sql`.
 
 **`/admin`** is the desk. Sign in with `ADMIN_USER` / `ADMIN_PASSWORD` and you
 get two lists — **Waiting** and **On the wall** — with the full text of each
@@ -111,9 +102,20 @@ touching a row. Changing `ADMIN_PASSWORD` invalidates every existing session.
 
 ## Deploying
 
-Import the repo on [Vercel](https://vercel.com), add `DATABASE_URL`, `IP_SALT`,
-`ADMIN_USER` and `ADMIN_PASSWORD` as environment variables, and deploy. There is no other service and no
-separate backend — the whole app is one Next.js project.
+Do not merge to your live branch until the test workflow is green.
+
+1. In Supabase, back up `confessions`. Run `supabase/verify.sql` and keep the result.
+2. On GitHub, create a branch named `gridlore-test`.
+3. Upload `GridLore-Supabase-Ready.zip` to the top level of that branch. Run **Actions > Extract GridLore ZIP** and choose that branch.
+4. On that branch, create `.github/workflows/test.yml` with the contents of `ci/test.yml`. Saving it starts the tests. It uses a temporary database and a mock moderation API, with no secrets.
+5. When green, run `001_core.sql` then `002_moderation.sql` in Supabase, and `verify.sql` again. Results must match (unless notes arrived in between). The old live code keeps working after the migrations.
+6. In Vercel set `DATABASE_URL` (transaction pooler), `IP_SALT`, `ADMIN_USER`, `ADMIN_PASSWORD` (long), `OPENAI_API_KEY`, `CRON_SECRET`. Do not set `OPENAI_BASE_URL` or `DATABASE_SSL`.
+7. Merge into your live branch, then post one harmless note and check it appears.
+8. **Required for retries:** follow the comments in `supabase/cron.sql` in the Supabase SQL Editor. Use your production URL (preview URLs can be login-protected). Then run the two "Check it" queries: a `200` status after a note is due means it works.
+
+Function time limits used: 30 s for posting, 60 s for the retry route. Vercel Hobby with Fluid compute allows up to 300 s.
+
+Vercel previews of the test branch may use your live database if the variables are shared with Preview.
 
 Optionally set `NEXT_PUBLIC_SITE_URL` to your final domain (`https://example.com`)
 so canonical URLs, the sitemap and social cards point at the right place. On
@@ -128,13 +130,13 @@ the build.
 | **Pages** | `/` home, `/read` the wall, `/write` compose, `/about` the only page that scrolls, `/admin` the moderation desk |
 | **Data** | One `confessions` table on Supabase, reached with `postgres` through the transaction pooler |
 | **Reads** | Server Components + `unstable_cache`, tagged `wall`, revalidated every 5 minutes |
-| **Writes** | A React Server Action — no client-side API layer, no fetch, no loading spinner |
-| **Moderation** | Confessions land as `pending` and only reach the wall once approved at `/admin` |
+| **Writes** | A React Server Action, then background moderation |
+| **Moderation** | Automated, with quarantine for review at `/admin` |
 | **Admin auth** | A single account from the environment, held in an HMAC-signed http-only cookie; no user table, no dependency |
 | **Invalidation** | `revalidateTag("wall")` on every new confession, so the wall is rebuilt exactly when it changes and never otherwise |
 | **Public API** | `GET /api/confessions?limit=&offset=&search=` with `stale-while-revalidate` |
-| **Abuse** | A honeypot field, length limits, and a rate limit keyed on a salted one-way hash of the writer's IP |
-| **Type** | Instrument Serif, Geist, Caveat — self-hosted through `next/font` |
+| **Abuse** | A honeypot field, length limits, and a fail-closed rate limits keyed on a salted hash of the IP |
+| **Type** | Press Start 2P, Space Mono, Inter — self-hosted through `next/font` |
 | **Art** | Grain, glow and every icon are SVG drawn in-repo; the pressed flowers are original artwork served through `next/image` |
 
 ### Privacy
@@ -148,7 +150,7 @@ one person can't flood the wall, and which cannot be turned back into an address
 ```
 src/
 ├── app/
-│   ├── page.js            home — one screen, no scroll
+│   ├── page.js            home
 │   ├── read/page.js       the wall
 │   ├── write/page.js      compose
 │   ├── about/page.js      the one page that scrolls
@@ -161,7 +163,8 @@ src/
 │   ├── atmosphere.js      film grain + slow lights
 │   └── compose.js         the writing sheet
 └── lib/
-    ├── db.js              Supabase client + schema bootstrap
+    ├── db.js              Supabase client
+    ├── moderation/        rules, provider, queue
     ├── confessions.js     cached queries
     ├── actions.js         the server action that writes
     ├── auth.js            the signed admin session

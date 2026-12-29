@@ -87,8 +87,15 @@ export default function Wall({ notes, petals = [] }) {
   /* Shared links: /read?note=12 opens that note. */
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("note");
+    if (!id) return;
+    const open = (data) => setReading({ kind: "note", id: String(data.id), data });
     const found = notes.find((n) => String(n.id) === id);
-    if (found) setReading({ kind: "note", id, data: found });
+    if (found) return open(found);
+    // Older than the wall's window: ask the server (approved notes only).
+    fetch(`/api/confessions?id=${encodeURIComponent(id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((note) => note && open(note))
+      .catch(() => {});
   }, [notes]);
 
   const surprise = () => {
@@ -502,7 +509,7 @@ export default function Wall({ notes, petals = [] }) {
               {category ? "Nothing in this category yet." : "The wall is empty."}
             </h2>
             <p className="mt-3 text-sm text-[var(--ink-3)]">
-              Nobody has left anything here yet. Somebody has to go first.
+              {category ? "Try another category." : "Nobody has left anything here yet. Somebody has to go first."}
             </p>
             <Link href="/write" className="btn mt-7">
               Write the first one

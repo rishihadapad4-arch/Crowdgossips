@@ -6,7 +6,7 @@ import { PETALS } from "@/lib/letters";
 
 export const metadata = {
   title: "About",
-  description: "Why this wall exists, and the confession that started it.",
+  description: "Why this wall exists.",
 };
 
 /** Things that were deliberately never built. Struck through, on purpose. */

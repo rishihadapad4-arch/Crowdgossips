@@ -256,6 +256,7 @@ function DeskCard({ note, view, busy, onApprove, onTakeDown, onDelete }) {
         </span>
       </div>
 
+      {note.status !== "approved" && <p className="eyebrow">{note.status}{note.reason ? `: ${note.reason}` : ""}</p>}
       <p className={`desk-card-body ${open ? "is-open" : ""}`}>{note.text}</p>
 
       {long && (

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listConfessions } from "@/lib/confessions";
+import { getConfession, listConfessions } from "@/lib/confessions";
 
 /**
  * A small public read API for the wall. Writing goes through the server action
@@ -11,6 +11,10 @@ export async function GET(request) {
   const params = request.nextUrl.searchParams;
 
   try {
+    if (params.has("id")) {
+      const note = await getConfession(params.get("id"));
+      return note ? NextResponse.json(note) : NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
     const result = await listConfessions({
       limit: params.get("limit"),
       offset: params.get("offset"),

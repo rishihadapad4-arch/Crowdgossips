@@ -108,7 +108,7 @@ export default function Desk({ first, pulse, view, search, error }) {
               />
             </p>
             <h1 className="display mt-2 text-[clamp(1.8rem,1.4rem+1.8vw,2.6rem)]">
-              What people never said.
+              What’s on the grid.
             </h1>
           </div>
           <div className="flex items-center gap-2">

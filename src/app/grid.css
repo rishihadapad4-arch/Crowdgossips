@@ -31,3 +31,8 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;background:li
 .gl-filters [aria-pressed=true]{background:#D7FF00;color:#080808}
 .reader-sheet{max-height:92svh;overflow-y:auto}
 .gl-foot{display:grid;gap:8px;margin-top:24px}.gl-foot button:not(.btn){text-align:left;padding:10px;border:1px solid #444}
+
+/* Surfaces that were hard-coded light and hid the white text. */
+.wall-dock,.wall-hint,.desk-card,.desk-search,.new-pill,.new-pill:hover,.story{background:#151515;border-color:#444}
+.wall-glow{display:none}
+.scroll-surface>.compose{flex-shrink:0;max-height:none;margin-block:auto}

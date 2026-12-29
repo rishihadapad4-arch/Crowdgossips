@@ -7,7 +7,7 @@ export const revalidate = 300;
 export const metadata = {
   title: "The wall",
   description:
-    "Drag through the words people never said out loud. No feed, no order, no end.",
+    "Drag across the grid and discover what people are saying.",
 };
 
 export default async function ReadPage() {
@@ -15,6 +15,7 @@ export default async function ReadPage() {
   try {
     notes = await getWall();
   } catch (error) {
+    if (process.env.NEXT_PHASE !== "phase-production-build") throw error;
     console.error("The wall could not be loaded:", error);
   }
 

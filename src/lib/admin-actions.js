@@ -10,6 +10,8 @@ import {
   isSignedIn,
   issueToken,
 } from "./auth";
+import { store } from "./moderation/run";
+import { clientHash } from "./request";
 import { deleteConfession, setConfessionStatus, WALL_TAG } from "./confessions";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -17,6 +19,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function signIn(_prevState, formData) {
   if (!credentialsConfigured()) {
     return { ok: false, message: "No admin credentials are set on the server." };
+  }
+
+  try {
+    const who = await clientHash();
+    const allowed =
+      (await store.allow(`login:${who}`, 5, 900)) && (await store.allow("login:all", 500, 900));
+    if (!allowed) return { ok: false, message: "Too many attempts. Wait 15 minutes." };
+  } catch {
+    return { ok: false, message: "Sign-in is unavailable right now." };
   }
 
   const user = String(formData.get("user") ?? "");

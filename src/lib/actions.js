@@ -1,35 +1,15 @@
 "use server";
 
-import { createHash } from "node:crypto";
-import { headers } from "next/headers";
-import { updateTag } from "next/cache";
-import { insertConfession, recentWritesFor, WALL_TAG } from "./confessions";
-import { isMood, DEFAULT_MOOD } from "./moods";
+import { after } from "next/server";
+import { validateNote } from "./validate";
+import { CRISIS } from "./moderation/policy.js";
+import { runModeration, store } from "./moderation/run";
+import { clientHash, sha256 } from "./request";
 
-const MAX_TEXT = 4000;
-const MIN_TEXT = 4;
-const MAX_TITLE = 90;
-const MAX_AUTHOR = 40;
-const RATE_WINDOW_MIN = 10;
-const RATE_MAX = 5;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function fail(message, field) {
   return { ok: false, message, field: field ?? null, id: null };
-}
-
-/**
- * One-way, salted hash of the writer's IP. Nothing reversible is stored — it
- * exists only so one person can't flood the wall.
- */
-async function writerFingerprint() {
-  const head = await headers();
-  const ip =
-    head.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    head.get("x-real-ip") ||
-    head.get("cf-connecting-ip") ||
-    "";
-  if (!ip) return null;
-  return createHash("sha256").update(`${process.env.IP_SALT ?? "tins"}:${ip}`).digest("hex");
 }
 
 export async function submitConfession(_prevState, formData) {
@@ -38,46 +18,32 @@ export async function submitConfession(_prevState, formData) {
     return fail("Something went wrong. Please try again.");
   }
 
-  const text = String(formData.get("text") ?? "").replace(/\r\n/g, "\n").trim();
-  const rawTitle = String(formData.get("title") ?? "").trim();
-  const rawAuthor = String(formData.get("author") ?? "").trim();
-  const rawMood = String(formData.get("mood") ?? DEFAULT_MOOD).trim();
+  const { note: input, error } = validateNote((key) => formData.get(key));
+  if (error) return fail(error.message, error.field);
+  const { text, author, mood } = input;
+  const title = input.title || firstLineOf(text);
+  const rawKey = String(formData.get("submissionKey") ?? "");
+  const key = UUID.test(rawKey) ? rawKey : null;
 
-  if (text.length < MIN_TEXT) {
-    return fail("There's nothing here yet. Write the part you never said.", "text");
-  }
-  const max = rawMood === "story" ? MAX_TEXT : 500;
-  if (text.length > max) {
-    return fail(`That's ${text.length} characters — the limit is ${max}.`, "text");
-  }
-  if (rawTitle.length > MAX_TITLE) {
-    return fail("That title is a little long for a note.", "title");
-  }
-  if (rawAuthor.length > MAX_AUTHOR) {
-    return fail("That signature is a little long for a note.", "author");
-  }
-
-  const mood = isMood(rawMood) ? rawMood : DEFAULT_MOOD;
-  const title = rawTitle || firstLineOf(text);
-  const author = rawAuthor || "Anonymous";
-
-  let ipHash = null;
   try {
-    ipHash = await writerFingerprint();
-    if (ipHash && (await recentWritesFor(ipHash, RATE_WINDOW_MIN)) >= RATE_MAX) {
-      return fail("You've pinned a few already. Give the wall a moment to breathe.");
+    const ipHash = await clientHash();
+    // Fails closed: if these checks throw, nothing is written.
+    if (!(await store.allow(`post:${ipHash}`, 5, 600))) {
+      return fail("You've posted a few already. Try again in ten minutes.");
     }
-  } catch {
-    // Rate limiting is a courtesy, never a gate — if the check fails, let it through.
-  }
-
-  try {
-    const note = await insertConfession({ title, text, author, mood, ipHash });
-    updateTag(WALL_TAG);
-    return { ok: true, message: "Sent. It goes up once it's been read.", field: null, id: note.id };
+    if (!(await store.allow("post:all", 300, 60))) {
+      return fail("The grid is very busy. Please try again in a minute.");
+    }
+    const contentHash = sha256(text.toLowerCase().replace(/\s+/g, " "));
+    const note = await store.insert({ title, text, author, mood, ipHash, contentHash, key });
+    after(() => runModeration(3, 20_000).catch((e) => console.error("Moderation run failed:", e.message)));
+    const support = CRISIS.test(text)
+      ? " If you are in danger or thinking of ending your life, please contact local emergency services or a crisis line now, or tell someone you trust."
+      : "";
+    return { ok: true, message: `Received. It appears once it passes moderation.${support}`, field: null, id: note?.id ?? null };
   } catch (error) {
-    console.error("submitConfession failed:", error);
-    return fail("The wall didn't take it. Try once more in a moment.");
+    console.error("submitConfession failed:", error.message);
+    return fail("The grid couldn't take it. Try again in a moment.");
   }
 }
 

@@ -9,7 +9,7 @@ export default function NotFound() {
       <Sprig size={40} className="text-[var(--rose)] opacity-40" />
       <p className="eyebrow mt-7">nothing at this address</p>
       <h1 className="display mt-5 text-[clamp(2rem,1.5rem+2.6vw,3.2rem)]">
-        This one was never said either.
+        This note isn’t on the grid.
       </h1>
       <Link href="/read" className="btn mt-9">
         Back to the wall

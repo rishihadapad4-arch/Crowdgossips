@@ -3,11 +3,13 @@ import Compose from "@/components/compose";
 import { getWall } from "@/lib/confessions";
 
 export const revalidate = 300;
+// Covers the submit action and the moderation it starts afterwards.
+export const maxDuration = 30;
 
 export const metadata = {
   title: "Write",
   description:
-    "Say the thing you never said. Anonymous, unsigned, and left on a wall with everyone else's.",
+    "Leave a note on the grid, anonymously or under a pseudonym.",
 };
 
 export default async function WritePage() {
@@ -19,7 +21,7 @@ export default async function WritePage() {
   }
 
   return (
-    <main className="fit-screen relative flex items-center justify-center px-4 pt-20 pb-8 sm:px-6">
+    <main className="scroll-surface relative flex flex-col items-center px-4 pt-20 pb-8 sm:px-6">
       <AmbientWall notes={notes} count={7} className="opacity-60" />
       <Compose />
     </main>

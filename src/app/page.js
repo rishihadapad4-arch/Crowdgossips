@@ -10,11 +10,13 @@ export default async function HomePage() {
   try {
     notes = await getWall();
   } catch (error) {
+    if (process.env.NEXT_PHASE !== "phase-production-build") throw error;
     console.error("Home could not reach the wall:", error);
   }
 
   return (
-    <main className="gl-home">
+    <main className="scroll-surface">
+      <div className="gl-home">
       <section className="gl-hero">
         <h1>GRID<br />LORE.</h1>
         <h2>THE INTERNET HAS A LOT TO SAY.</h2>
@@ -38,6 +40,7 @@ export default async function HomePage() {
         <h3>Everyone has something to say.</h3>
         <p>Leave a note without an account, find a story, discover the unexpected. Notes are reviewed before they appear.</p>
       </section>
+      </div>
     </main>
   );
 }

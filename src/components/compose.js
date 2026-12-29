@@ -20,6 +20,12 @@ export default function Compose() {
 function Sheet({ onAgain }) {
   const [state, formAction, pending] = useActionState(submitConfession, EMPTY);
   const [text, setText] = useState("");
+  // Controlled, because React resets uncontrolled fields after a failed submit.
+  const [title, setTitle] = useState("");
+  const [author, setAuthor] = useState("");
+  // Same key on a retry, so a double send stores one note.
+  const [key, setKey] = useState("");
+  useEffect(() => setKey(crypto.randomUUID()), [state.ok]);
   const [mood, setMood] = useState("thought");
   const [preview, setPreview] = useState(false);
   const LIMIT = mood === "story" ? 4000 : 500;
@@ -41,8 +47,7 @@ function Sheet({ onAgain }) {
           It&apos;s out of your hands.
         </h1>
         <p className="mt-4 text-[0.95rem] leading-relaxed text-[var(--ink-2)]">
-          Somebody reads everything before it goes up, so it may be a little
-          while. Your name isn’t shown unless you added one.
+          {state.message}
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Link href="/read" className="btn">
@@ -77,7 +82,8 @@ function Sheet({ onAgain }) {
 
       <hr className="rule my-5" />
 
-      <input name="title" className="sign-field" maxLength={90} placeholder="Title (optional)" aria-label="Title" />
+      <input type="hidden" name="submissionKey" value={key} />
+      <input name="title" value={title} onChange={(e) => setTitle(e.target.value)} className="sign-field" maxLength={90} placeholder="Title (optional)" aria-label="Title" />
       <label htmlFor="text" className="sr-only">
         Your note
       </label>
@@ -135,6 +141,8 @@ function Sheet({ onAgain }) {
           <input
             id="author"
             name="author"
+            value={author}
+            onChange={(e) => setAuthor(e.target.value)}
             className="sign-field mt-1"
             placeholder="Anonymous"
             maxLength={40}
