@@ -36,3 +36,21 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;background:li
 .wall-dock,.wall-hint,.desk-card,.desk-search,.new-pill,.new-pill:hover,.story{background:#151515;border-color:#444}
 .wall-glow{display:none}
 .scroll-surface>.compose{flex-shrink:0;max-height:none;margin-block:auto}
+
+/* Note-to-note controls, above the search dock. */
+.gl-stepper{position:fixed;z-index:30;left:50%;transform:translateX(-50%);bottom:calc(5.5rem + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:4px;padding:4px;background:#151515;border:2px solid #fff;box-shadow:4px 4px 0 #000;white-space:nowrap;font:12px var(--font-instrument),monospace;touch-action:manipulation}
+.gl-stepper button{min-width:44px;min-height:44px;padding:0 8px;border:1px solid #444;cursor:pointer}
+.gl-stepper .gl-latest{background:#D7FF00;color:#080808;border-color:#D7FF00;font-weight:700}
+.gl-stepper button:disabled{opacity:.35;cursor:default}
+.gl-stepper span{min-width:3.2em;text-align:center}
+.wall-item[data-current=true] .gl-win{outline:4px solid #D7FF00;outline-offset:3px}
+.wall-scrim-bottom{background:linear-gradient(to top,#080808,transparent)}
+.wall-hint{bottom:calc(10rem + env(safe-area-inset-bottom,0px))}
+.wall-dock{bottom:calc(1rem + env(safe-area-inset-bottom,0px))}
+.dock-search{font-size:16px}
+.gl-filters{overscroll-behavior-x:contain;touch-action:pan-x}
+.gl-filters button{min-height:44px;touch-action:manipulation}
+/* Clamp on the text box itself, so no half line shows in the padding. */
+.gl-text{padding:0;margin:12px}
+@media(max-width:600px){.wall-hint{display:none}.dock-btn{min-width:44px;min-height:44px}.gl-stepper{gap:3px}}
+@media(max-height:500px){.wall-hint{display:none}.gl-filters{padding-block:2px}.gl-stepper{left:8px;transform:none;bottom:.5rem}.wall-dock,.wall-dock[data-hidden=true]{left:auto;right:8px;transform:none;bottom:.5rem}}

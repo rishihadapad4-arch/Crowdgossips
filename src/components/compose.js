@@ -23,9 +23,6 @@ function Sheet({ onAgain }) {
   // Controlled, because React resets uncontrolled fields after a failed submit.
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
-  // Same key on a retry, so a double send stores one note.
-  const [key, setKey] = useState("");
-  useEffect(() => setKey(crypto.randomUUID()), [state.ok]);
   const [mood, setMood] = useState("thought");
   const [preview, setPreview] = useState(false);
   const LIMIT = mood === "story" ? 4000 : 500;
@@ -82,7 +79,8 @@ function Sheet({ onAgain }) {
 
       <hr className="rule my-5" />
 
-      <input type="hidden" name="submissionKey" value={key} />
+      {/* A new form gets a new key; retries of the same form reuse it. */}
+      <input type="hidden" name="submissionKey" ref={(el) => { if (el && !el.value) el.value = crypto.randomUUID(); }} />
       <input name="title" value={title} onChange={(e) => setTitle(e.target.value)} className="sign-field" maxLength={90} placeholder="Title (optional)" aria-label="Title" />
       <label htmlFor="text" className="sr-only">
         Your note

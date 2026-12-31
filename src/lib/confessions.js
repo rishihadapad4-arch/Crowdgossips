@@ -88,6 +88,14 @@ export async function getConfession(id) {
   return row ? toNote(row) : null;
 }
 
+/** Which of these ids are approved right now. */
+export async function approvedIds(ids) {
+  const wanted = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31).slice(0, 500);
+  if (!wanted.length) return [];
+  const rows = await sql`SELECT id FROM confessions WHERE status = 'approved' AND id IN ${sql(wanted)}`;
+  return rows.map((row) => row.id);
+}
+
 /* ────────────────────────────── the desk ──────────────────────────────────
    Everything below is admin-only and deliberately uncached: the desk must
    always show the real state of the database, never a five-minute-old copy.

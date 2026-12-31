@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { checkApproved } from "@/lib/reconcile";
 import {
   DEPTHS,
   buildWallLayout,
   cameraFor,
+  cellPosition,
   collectVisible,
   easeInOutQuint,
   layerTransform,
@@ -36,18 +38,41 @@ const MIN_SCALE = 0.66;
 const MAX_SCALE = 1;
 
 function scaleFor(width) {
+  if (width <= 600) return 0.92; // phones: keep note text readable
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, width / REFERENCE_WIDTH));
 }
 
 /* useLayoutEffect has nothing to do during SSR, and React says so loudly. */
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-export default function Wall({ notes, petals = [] }) {
+/* One shared array: a new default each render would rebuild and re-centre the wall. */
+const NO_PETALS = [];
+
+export default function Wall({ notes: initialNotes, petals = NO_PETALS }) {
   const [category, setCategory] = useState("");
+  const [added, setAdded] = useState([]); // approved after this page was built
+  const [removed, setRemoved] = useState(() => new Set()); // taken down since
+  const loaded = useMemo(
+    () => [...added.filter((a) => !initialNotes.some((n) => n.id === a.id)), ...initialNotes],
+    [added, initialNotes]
+  );
+  const notes = useMemo(() => loaded.filter((n) => !removed.has(n.id)), [loaded, removed]);
+  // The layout keeps removed notes' places, so the other cards don't move.
+  const arranged = useMemo(() => loaded.filter((n) => !category || n.mood === category), [loaded, category]);
+  const shown = useMemo(() => arranged.filter((n) => !removed.has(n.id)), [arranged, removed]);
+  const removedRef = useRef(removed);
+  useEffect(() => {
+    removedRef.current = removed;
+  }, [removed]);
+  const [compact, setCompact] = useState(false);
+  const [cursor, setCursor] = useState(0); // position in `shown`, 0 = newest
+  const [jump, setJump] = useState(0);
+  const jumpTo = useRef(null);
+  const [status, setStatus] = useState("");
   const pieces = useMemo(() => {
     const built = [];
     let petalIndex = 0;
-    notes.filter((n) => !category || n.mood === category).forEach((note, index) => {
+    arranged.forEach((note, index) => {
       built.push({ kind: "note", id: String(note.id), data: note });
       if (petals.length && (index + 1) % 7 === 0) {
         const petal = petals[petalIndex++ % petals.length];
@@ -55,9 +80,9 @@ export default function Wall({ notes, petals = [] }) {
       }
     });
     return built;
-  }, [notes, petals, category]);
+  }, [arranged, petals]);
 
-  const layout = useMemo(() => buildWallLayout(pieces), [pieces]);
+  const layout = useMemo(() => buildWallLayout(pieces, { compact }), [pieces, compact]);
 
   const wallRef = useRef(null);
   const glowRef = useRef(null);
@@ -99,7 +124,7 @@ export default function Wall({ notes, petals = [] }) {
   }, [notes]);
 
   const surprise = () => {
-    const n = notes[Math.floor(Math.random() * notes.length)];
+    const n = shown[Math.floor(Math.random() * shown.length)];
     if (n) setReading({ kind: "note", id: String(n.id), data: n });
   };
 
@@ -109,6 +134,7 @@ export default function Wall({ notes, petals = [] }) {
     const term = query.trim().toLowerCase();
     if (!term) return null;
     return layout.cells.filter((cell) => {
+      if (removed.has(cell.piece.data?.id)) return false;
       if (cell.piece.kind === "petal") return false;
       const d = cell.piece.data;
       const haystack = `${d.title ?? ""} ${d.text ?? ""} ${d.author ?? ""} ${
@@ -116,7 +142,7 @@ export default function Wall({ notes, petals = [] }) {
       }`;
       return haystack.toLowerCase().includes(term);
     });
-  }, [query, layout]);
+  }, [query, layout, removed]);
 
   const matchKeys = useMemo(
     () => (matchList ? new Set(matchList.map((cell) => cell.key)) : null),
@@ -178,7 +204,7 @@ export default function Wall({ notes, petals = [] }) {
           const decay = Math.pow(FRICTION, dt);
           vel.x *= decay;
           vel.y *= decay;
-        } else if (!calm.current && now - lastTouch.current > IDLE_AFTER) {
+        } else if (!calm.current && viewport.current.w > 600 && now - lastTouch.current > IDLE_AFTER) {
           // Nobody is touching it. Let the wall breathe on its own.
           const phase = now * 0.00007;
           cam.x += Math.cos(phase) * DRIFT_SPEED * dt;
@@ -209,11 +235,26 @@ export default function Wall({ notes, petals = [] }) {
   /* Keep the camera pointed at the middle of the tile when the wall changes. */
   useEffect(() => {
     layoutRef.current = layout;
-    camera.current.x = layout.tileW / 2;
-    camera.current.y = layout.tileH / 2;
+    // Open on the newest note rather than the middle of empty space.
+    const first = layout.cells.find((c) => c.piece.kind !== "petal" && !removedRef.current.has(c.piece.data.id));
+    const home = first
+      ? cameraFor(first.depth, cellPosition(layout, first, 0, 0), camera.current.z)
+      : { x: layout.tileW / 2, y: layout.tileH / 2 };
+    camera.current.x = home.x;
+    camera.current.y = home.y;
+    velocity.current = { x: 0, y: 0 };
+    flight.current = null;
     lastCull.current = { x: Infinity, y: Infinity, z: 1 };
     cull(true);
   }, [layout, cull]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 600px)");
+    const sync = () => setCompact(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
 
   /* Somebody who asked for less motion gets a wall that only moves when they
      move it. */
@@ -351,6 +392,63 @@ export default function Wall({ notes, petals = [] }) {
     return () => node.removeEventListener("wheel", onWheel);
   }, [moved]);
 
+  /* -------------------------------------------------------- note to note */
+
+  // Declared after the re-centre effect, so a jump wins when the layout changes.
+  useEffect(() => {
+    const id = jumpTo.current;
+    const cell = id && layout.cells.find((c) => c.piece.kind === "note" && c.piece.id === id);
+    if (!cell) return;
+    jumpTo.current = null;
+    lastTouch.current = performance.now();
+    const copy = nearestCopy(layout, cell, camera.current);
+    flyTo(cameraFor(cell.depth, copy, camera.current.z));
+  }, [jump, layout, flyTo]);
+
+  const goTo = (note, index) => {
+    jumpTo.current = String(note.id);
+    setCursor(index);
+    setJump((n) => n + 1);
+    setMoved(true);
+    setStatus("");
+  };
+
+  const step = (by) => {
+    const index = Math.min(shown.length - 1, Math.max(0, cursor + by));
+    if (shown[index]) goTo(shown[index], index);
+  };
+
+  const latestRun = useRef(0);
+  const showLatest = async () => {
+    const run = ++latestRun.current;
+    setStatus("Looking…");
+    const remote = await fetch("/api/confessions?limit=1", { cache: "no-store" })
+      .then(async (res) => (res.ok ? (await res.json()).data[0] : undefined))
+      .catch(() => undefined);
+    // Checked AFTER that reply, and including it: it may have been taken down since.
+    const ids = loaded.map((n) => n.id);
+    if (remote && !ids.includes(remote.id)) ids.push(remote.id);
+    const check = await checkApproved(ids);
+    // A later press has taken over; this answer may be out of date.
+    if (run !== latestRun.current) return;
+
+    // Only an answered batch changes anything; a re-approved note comes back.
+    const gone = new Set([...removed, ...check.gone]);
+    for (const id of check.approved) gone.delete(id);
+    setRemoved(gone);
+    // A new note joins the wall only once its approval is confirmed.
+    const confirmed = remote && check.approved.has(remote.id);
+    if (confirmed && !loaded.some((n) => n.id === remote.id)) setAdded((old) => [remote, ...old]);
+
+    // Otherwise go to the newest note already on the wall.
+    const latest = confirmed ? remote : loaded.find((n) => !gone.has(n.id));
+    if (!latest) return setStatus("No notes yet");
+    setCategory("");
+    setQuery("");
+    setSearchOpen(false);
+    goTo(latest, 0);
+  };
+
   /* ------------------------------------------------------------- searching */
 
   const goToMatch = useCallback(
@@ -427,7 +525,7 @@ export default function Wall({ notes, petals = [] }) {
     setReading(piece);
   };
 
-  const hasWall = pieces.length > 0;
+  const hasWall = shown.length > 0;
   const matchCount = matchList?.length ?? 0;
 
   return (
@@ -459,6 +557,7 @@ export default function Wall({ notes, petals = [] }) {
               style={{ "--depth-opacity": depth.opacity }}
             >
               {bands[index].map((item) => {
+                if (removed.has(item.cell.piece.data?.id)) return null;
                 const decorative = item.cell.piece.kind === "petal";
                 const hit = matchKeys && !decorative ? matchKeys.has(item.cell.key) : null;
                 return (
@@ -467,6 +566,7 @@ export default function Wall({ notes, petals = [] }) {
                     className="wall-item"
                     data-muted={hit === false ? "true" : undefined}
                     data-hit={hit === true ? "true" : undefined}
+                    data-current={!matchKeys && item.cell.piece.id === String(shown[cursor]?.id) ? "true" : undefined}
                     style={{
                       left: `${item.x}px`,
                       top: `${item.y}px`,
@@ -522,9 +622,19 @@ export default function Wall({ notes, petals = [] }) {
         <div className="gl-filters">
           <button onClick={surprise}>⚄ Random</button>
           {[{ id: "", label: "All" }, ...MOODS].map((m) => (
-            <button key={m.id} aria-pressed={category === m.id} onClick={() => setCategory(m.id)}>{m.label}</button>
+            <button key={m.id} aria-pressed={category === m.id} onClick={() => { setCategory(m.id); setCursor(0); setStatus(""); }}>{m.label}</button>
           ))}
         </div>
+      )}
+
+      {!reading && (
+        <nav className="gl-stepper" aria-label="Browse notes">
+          <button className="gl-latest" onClick={showLatest}>★ Latest Note</button>
+          <button onClick={() => step(-1)} disabled={cursor <= 0} aria-label="Newer note">‹</button>
+          <span role="status">{status || (shown.length ? `${Math.min(cursor, shown.length - 1) + 1}/${shown.length}` : "0 notes")}</span>
+          <button onClick={() => step(1)} disabled={cursor >= shown.length - 1} aria-label="Older note">›</button>
+          <button onClick={() => shown[cursor] && setReading({ kind: "note", id: String(shown[cursor].id), data: shown[cursor] })} disabled={!shown[cursor]}>Open</button>
+        </nav>
       )}
 
       {hasWall && (

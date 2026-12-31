@@ -9,11 +9,9 @@
  * client agree and the layout never jumps between renders.
  */
 
-const CELL_W = 344;
-const CELL_H = 272;
-const MIN_COLS = 5;
-const MIN_ROWS = 4;
-const JITTER = 0.24;
+/* Phones get a tighter, straighter grid so a whole note is always on screen. */
+const DESKTOP = { cellW: 344, cellH: 272, minCols: 4, minRows: 3, jitter: 0.24, spread: 1.4, tilt: 1 };
+const COMPACT = { cellW: 290, cellH: 236, minCols: 2, minRows: 3, jitter: 0.04, spread: 1, tilt: 0.3 };
 
 export function hash32(input) {
   let h = 2166136261;
@@ -56,10 +54,11 @@ export const DEPTHS = [
   { id: "near", parallax: 1.16, scale: 1.14, opacity: 1 },
 ];
 
-export function buildWallLayout(pieces) {
+export function buildWallLayout(pieces, { compact = false } = {}) {
+  const grid = compact ? COMPACT : DESKTOP;
   const count = Math.max(pieces.length, 1);
-  const cols = Math.max(MIN_COLS, Math.ceil(Math.sqrt(count * 1.7)));
-  const rows = Math.max(MIN_ROWS, Math.ceil(count / cols));
+  const cols = Math.max(grid.minCols, Math.ceil(Math.sqrt(count * grid.spread)));
+  const rows = Math.max(grid.minRows, Math.ceil(count / cols));
   const slots = cols * rows;
 
   const placed = pieces.map((piece, index) => {
@@ -84,7 +83,7 @@ export function buildWallLayout(pieces) {
       else paper = paperRoll < 0.58 ? "slip" : "card";
     }
 
-    const width = isPetal
+    let width = isPetal
       ? Math.round(lerp(84, 150, rand()))
       : paper === "sticky"
           ? Math.round(lerp(152, 198, rand()))
@@ -94,17 +93,21 @@ export function buildWallLayout(pieces) {
               ? Math.round(lerp(186, 246, rand()))
               : Math.round(lerp(204, 268, rand()));
 
-    const x = (col + 0.5) * CELL_W + (rand() - 0.5) * CELL_W * JITTER * 2;
-    const y = (row + 0.5) * CELL_H + (rand() - 0.5) * CELL_H * JITTER * 2;
+    if (compact && !isPetal) width = 250;
+    const x = (col + 0.5) * grid.cellW + (rand() - 0.5) * grid.cellW * grid.jitter * 2;
+    const y = (row + 0.5) * grid.cellH + (rand() - 0.5) * grid.cellH * grid.jitter * 2;
 
     const depthRoll = rand();
-    const depth = isPetal
+    let depth = isPetal
         ? (depthRoll < 0.6 ? 0 : 2)
         : depthRoll < 0.2
           ? 0
           : depthRoll < 0.82
             ? 1
             : 2;
+
+    // The first (newest) note, and every note on a phone, sits in the sharp layer.
+    if (!isPetal && (compact || index === 0)) depth = 1;
 
     const height = isPetal
       ? width
@@ -123,7 +126,7 @@ export function buildWallLayout(pieces) {
       depth,
       seed,
       paper,
-      rotation: (rand() - 0.5) * (isPetal ? 90 : paper === "sticky" ? 8.5 : 6.2),
+      rotation: (rand() - 0.5) * (isPetal ? 90 : paper === "sticky" ? 8.5 : 6.2) * grid.tilt,
       // A rough height estimate, only used for culling. Real height is intrinsic.
       height,
       enter: Math.round(rand() * 280),
@@ -135,8 +138,8 @@ export function buildWallLayout(pieces) {
 
   return {
     cells: placed,
-    tileW: cols * CELL_W,
-    tileH: rows * CELL_H,
+    tileW: cols * grid.cellW,
+    tileH: rows * grid.cellH,
     cols,
     rows,
   };

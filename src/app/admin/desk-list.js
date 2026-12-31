@@ -57,7 +57,9 @@ export default function DeskList({ first, view, search, scrollRef, onCountsChang
   const [, startTransition] = useTransition();
   const sentinelRef = useRef(null);
   const itemsRef = useRef(items);
-  itemsRef.current = items;
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   const searching = Boolean(search.trim());
 

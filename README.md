@@ -68,6 +68,12 @@ straight onto the wall. Running it again only inserts what is missing, so it is
 safe to re-run after adding to `scripts/`. `npm run seed:clear` removes only the
 seeded rows and never touches anything a real person wrote.
 
+## Public API
+
+`/api/confessions` returns approved notes only: a list (`limit`, `offset`, `search`), one note (`id`), or which of up to 500 ids are still approved (`ids`; the wall sends larger sets in batches of 500, and a failed batch removes nothing). Every response is `private, no-store, max-age=0`, so nothing is served from a browser or edge cache and every request reaches the database.
+
+The `/` and `/read` pages are cached separately for up to 5 minutes. `/admin` actions and automated approvals clear that cache at once. After editing the database directly, use **Rebuild wall**. An open wall removes taken-down notes when **Latest Note** is pressed.
+
 ## Moderation
 
 Every note is stored as `pending`. Local rules and then OpenAI's moderation API approve it, reject it, or quarantine it for you. Without `OPENAI_API_KEY`, or while the API is failing, notes stay unpublished. **Waiting** in `/admin` lists every unapproved note with its reason.
@@ -105,9 +111,9 @@ touching a row. Changing `ADMIN_PASSWORD` invalidates every existing session.
 Do not merge to your live branch until the test workflow is green.
 
 1. In Supabase, back up `confessions`. Run `supabase/verify.sql` and keep the result.
-2. On GitHub, create a branch named `gridlore-test`.
-3. Upload `GridLore-Supabase-Ready.zip` to the top level of that branch. Run **Actions > Extract GridLore ZIP** and choose that branch.
-4. On that branch, create `.github/workflows/test.yml` with the contents of `ci/test.yml`. Saving it starts the tests. It uses a temporary database and a mock moderation API, with no secrets.
+2. On GitHub, create a branch named `gridlore-test` from `main`.
+3. On that branch, **first** add `.github/workflows/test.yml` by hand (copy it from the ZIP) and commit it. GitHub does not let the extract workflow create or change workflow files, so its push would be rejected otherwise.
+4. Upload `GridLore-Supabase-Ready.zip` to the top level of that branch and run **Actions > Extract GridLore ZIP** on it. Then open a pull request into `main`: that runs the tests, using a temporary database and a mock moderation API.
 5. When green, run `001_core.sql` then `002_moderation.sql` in Supabase, and `verify.sql` again. Results must match (unless notes arrived in between). The old live code keeps working after the migrations.
 6. In Vercel set `DATABASE_URL` (transaction pooler), `IP_SALT`, `ADMIN_USER`, `ADMIN_PASSWORD` (long), `OPENAI_API_KEY`, `CRON_SECRET`. Do not set `OPENAI_BASE_URL` or `DATABASE_SSL`.
 7. Merge into your live branch, then post one harmless note and check it appears.
@@ -134,7 +140,7 @@ the build.
 | **Moderation** | Automated, with quarantine for review at `/admin` |
 | **Admin auth** | A single account from the environment, held in an HMAC-signed http-only cookie; no user table, no dependency |
 | **Invalidation** | `revalidateTag("wall")` on every new confession, so the wall is rebuilt exactly when it changes and never otherwise |
-| **Public API** | `GET /api/confessions?limit=&offset=&search=` with `stale-while-revalidate` |
+| **Public API** | `GET /api/confessions?limit=&offset=&search=`, `private, no-store` (never cached) |
 | **Abuse** | A honeypot field, length limits, and a fail-closed rate limits keyed on a salted hash of the IP |
 | **Type** | Press Start 2P, Space Mono, Inter — self-hosted through `next/font` |
 | **Art** | Grain, glow and every icon are SVG drawn in-repo; the pressed flowers are original artwork served through `next/image` |
