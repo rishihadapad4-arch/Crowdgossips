@@ -51,11 +51,16 @@ jobs:
         run: node tests/wall-e2e.mjs
       - name: Unpublish and delete regression test
         run: node tests/unpublish-e2e.mjs
+      - name: Write form request-key tests
+        run: node tests/compose-e2e.mjs
       - name: End-to-end and submission tests
         run: node tests/e2e.mjs
       - name: Read load test
         run: |
           ulimit -n 65535
           for n in 100 1000 10000; do node scripts/load-test.mjs $n; done
-      - if: failure()
-        run: tail -100 server.log
+      - name: Show server log
+        if: failure()
+        run: |
+          if [ -f server.log ]; then tail -100 server.log
+          else echo "No server.log: the app was never started. See the first failed step."; fi
